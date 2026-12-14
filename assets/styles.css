@@ -1,0 +1,15 @@
+:root {
+    --color-background: #ffffff;
+    --color-foreground: #0f172a;
+    --color-muted: #64748b;
+    --color-border: #e2e8f0;
+    --color-primary: #2563eb;
+    --radius: 0.5rem;
+}
+
+/* Base design tokens for later views; no application UI is implemented yet. */
+body {
+    color: var(--color-foreground);
+    background: var(--color-background);
+}
+
