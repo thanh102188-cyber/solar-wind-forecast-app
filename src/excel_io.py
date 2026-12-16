@@ -48,7 +48,12 @@ def read_actual_next_24h(source: Any) -> tuple[pd.DataFrame | None, list[str]]:
     """Read the optional actual_next_24h sheet into a canonical DataFrame."""
 
     try:
-        raw = pd.read_excel(source, sheet_name=ACTUAL_SHEET_NAME, engine="openpyxl")
+        raw = pd.read_excel(
+            source,
+            sheet_name=ACTUAL_SHEET_NAME,
+            header=None,
+            engine="openpyxl",
+        )
     except ValueError as error:
         if "Worksheet named" in str(error):
             return None, []
@@ -56,7 +61,15 @@ def read_actual_next_24h(source: Any) -> tuple[pd.DataFrame | None, list[str]]:
     except Exception as error:
         return None, [f"Không thể đọc sheet {ACTUAL_SHEET_NAME}: {error}"]
 
-    normalized = {str(column).strip(): column for column in raw.columns}
+    if raw.empty:
+        return None, [f"Sheet {ACTUAL_SHEET_NAME} không có dữ liệu."]
+
+    header_row = 0
+    normalized = {
+        str(value).strip(): index
+        for index, value in enumerate(raw.iloc[header_row].tolist())
+        if not pd.isna(value)
+    }
     selected: dict[str, Any] = {}
     errors: list[str] = []
     for canonical, aliases in ACTUAL_COLUMN_ALIASES.items():
@@ -68,7 +81,19 @@ def read_actual_next_24h(source: Any) -> tuple[pd.DataFrame | None, list[str]]:
     if errors:
         return None, errors
 
-    frame = raw.loc[:, list(selected.values())].copy()
+    data_start = header_row + 1
+    schema_markers = {"timestamp", "solar_power_raw", "wind_power_raw"}
+    for row_index in range(data_start, min(len(raw), data_start + 3)):
+        row_values = {
+            str(value).strip()
+            for value in raw.iloc[row_index].tolist()
+            if not pd.isna(value)
+        }
+        if schema_markers.issubset(row_values):
+            data_start = row_index + 1
+            break
+
+    frame = raw.iloc[data_start:, list(selected.values())].copy()
     frame.columns = list(selected.keys())
     frame = frame.dropna(how="all").reset_index(drop=True)
     if frame.empty:
