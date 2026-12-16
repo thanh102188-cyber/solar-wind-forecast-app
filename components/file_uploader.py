@@ -24,13 +24,20 @@ def template_bytes() -> bytes:
 def render_file_uploader() -> Any:
     """Render the .xlsx uploader and return the uploaded file."""
 
-    st.markdown('<div class="section-title">Dữ liệu đầu vào</div>', unsafe_allow_html=True)
-    st.download_button(
-        "Tải template Excel",
-        data=template_bytes(),
-        file_name=TEMPLATE_FILENAME,
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
+    header_column, action_column = st.columns([5, 1], gap="medium")
+    with header_column:
+        st.markdown('<div class="field-label">Tệp dữ liệu Excel</div>', unsafe_allow_html=True)
+        st.caption("Tải lên file .xlsx có tối thiểu 48 giờ dữ liệu lịch sử.")
+    with action_column:
+        st.markdown('<div class="field-label">File mẫu</div>', unsafe_allow_html=True)
+        st.download_button(
+            "Tải file mẫu",
+            data=template_bytes(),
+            file_name=TEMPLATE_FILENAME,
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+            icon=":material/download:",
+        )
     return st.file_uploader(
         "Kéo thả file Excel hoặc chọn từ máy tính",
         type=["xlsx"],
