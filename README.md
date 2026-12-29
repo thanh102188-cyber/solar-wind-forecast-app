@@ -101,17 +101,17 @@ artifact trong `artifacts/deployment/`.
 
 ## Đối sánh trên 53 ngày bằng Excel
 
-Mở [thư mục 53 file nhập thử](examples/mendeley), tải một file `.xlsx` rồi chọn
+Mở [thư mục dữ liệu công suất theo ngày](examples/mendeley), tải một file `.xlsx` rồi chọn
 **Dự báo và so sánh** trên Streamlit. Ngày trong tên file là ngày cần dự báo.
-Có thể thử [09/11](examples/mendeley/evaluation_mendeley_same_source_2019-11-09.xlsx),
-[05/12](examples/mendeley/evaluation_mendeley_same_source_2019-12-05.xlsx)
-và [31/12](examples/mendeley/evaluation_mendeley_same_source_2019-12-31.xlsx).
+Ví dụ [09/11](examples/mendeley/Cong_suat_Solar_Wind_2019-11-09.xlsx),
+[05/12](examples/mendeley/Cong_suat_Solar_Wind_2019-12-05.xlsx)
+và [31/12](examples/mendeley/Cong_suat_Solar_Wind_2019-12-31.xlsx).
 
 Mỗi file chứa 48 giờ lịch sử trong `history_48h`, 24 giờ quan sát kế tiếp trong
 `actual_next_24h` và thông tin nguồn trong `metadata`. File ngày 31/12 trùng kỳ
 với `evaluation_mendeley_same_source.xlsx`. Chỉ tính ngày đó một lần.
 
-Bộ mẫu bao gồm mọi ngày trọn vẹn từ 09/11 đến 31/12/2019 có cả 48 giờ lịch sử
+Bộ dữ liệu bao gồm mọi ngày trọn vẹn từ 09/11 đến 31/12/2019 có cả 48 giờ lịch sử
 nằm trong tập kiểm thử bắt đầu lúc 10 giờ ngày 06/11. Các ngày có thể dùng chung
 lịch sử nhưng 1.272 giờ đối sánh không trùng nhau. Để lặp lại kỳ 30 ngày trong
 báo cáo, dùng các file từ 02/12 đến 31/12. Đây là đánh giá cùng nguồn với tập
