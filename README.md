@@ -1,3 +1,5 @@
+.\.venv\Scripts\python.exe -m streamlit run app.py
+
 # Dự báo năng lượng tái tạo Solar + Wind
 
 Ứng dụng Streamlit dự báo công suất Solar và Wind bằng mô hình PI-BHTF,

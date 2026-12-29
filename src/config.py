@@ -16,7 +16,7 @@ DOCS_DIR = PROJECT_ROOT / "docs"
 MODEL_PATH = DEPLOYMENT_DIR / "PI_BHTF.pt"
 PREPROCESSING_PATH = DEPLOYMENT_DIR / "preprocessing.joblib"
 DEPLOYMENT_CONFIG_PATH = DEPLOYMENT_DIR / "config.json"
+
 STYLES_PATH = ASSETS_DIR / "styles.css"
 
 APP_TITLE = "Dự báo năng lượng Solar + Wind"
-
