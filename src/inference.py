@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import torch
 
+from src.baselines import RecurrentModel, predict_baseline
 from src.features import build_model_input
 from src.config import DEPLOYMENT_DIR
 from src.model_loader import DeploymentBundle, load_deployment
@@ -113,6 +114,7 @@ def run_inference(
     deployment_dir: str | None = None,
     device: str | torch.device | None = None,
     mc_samples: int | None = None,
+    baselines: dict[str, RecurrentModel] | None = None,
 ) -> ForecastResult:
     """Run the complete validated-data to forecast pipeline."""
 
@@ -146,6 +148,11 @@ def run_inference(
         horizons,
         bundle.preprocessing,
     )
+    for name, model in (baselines or {}).items():
+        values = predict_baseline(model, model_array)
+        for target, series in zip(("solar", "wind"), values):
+            capacity = _capacity(bundle.preprocessing, f"{target}_capacity_proxy")
+            forecast[f"{target}_{name}"] = series * capacity
     checkpoint = bundle.checkpoint
     metadata = {
         "t0": t0,

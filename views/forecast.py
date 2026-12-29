@@ -12,33 +12,39 @@ import streamlit as st
 from components.alert import render_alert
 from components.empty_state import render_empty_state
 from components.file_uploader import render_file_uploader, validate_uploaded_file
-from components.metric_card import render_metric_card
-from src.charts import comparison_chart, forecast_chart
+from src.baselines import BASELINES, load_baseline
+from src.comparison import compare, export_comparison
 from src.config import DEPLOYMENT_DIR
-from src.excel_io import export_forecast_excel, forecast_export_filename, read_actual_next_24h
+from src.excel_io import forecast_export_filename, read_actual_next_24h
 from src.inference import run_inference
 from src.model_loader import load_deployment
+from views.comparison import render_comparison
 
-
-def _format_number(value: float) -> str:
-    return f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-
-def _model_artifacts_exist() -> bool:
-    names = ("PI_BHTF.pt", "preprocessing.joblib", "config.json")
-    return all((DEPLOYMENT_DIR / name).is_file() for name in names)
+REQUIRED = ("PI_BHTF.pt", "preprocessing.joblib", "config.json")
 
 
 @st.cache_resource(show_spinner=False)
 def _load_cached_bundle(signature: tuple[tuple[str, int, int], ...]) -> Any:
-    """Cache only successful bundles, keyed by deployment artifact fingerprint."""
+    """Cache loaded models and availability by deployment artifact fingerprint."""
 
     del signature
-    return load_deployment(DEPLOYMENT_DIR, device="cpu")
+    bundle = load_deployment(DEPLOYMENT_DIR, device="cpu")
+    models = {}
+    warnings = []
+    for name in BASELINES:
+        path = DEPLOYMENT_DIR / f"{name}.pt"
+        if not path.is_file():
+            warnings.append(f"Thiếu {path.name}.")
+            continue
+        try:
+            models[name] = load_baseline(path, bundle.preprocessing)
+        except Exception as error:
+            warnings.append(f"Không thể nạp {name}: {error}")
+    return bundle, models, warnings
 
 
 def _artifact_signature() -> tuple[tuple[str, int, int], ...]:
-    names = ("PI_BHTF.pt", "preprocessing.joblib", "config.json")
+    names = (*REQUIRED, *(f"{name}.pt" for name in BASELINES))
     return tuple(
         (name, path.stat().st_mtime_ns, path.stat().st_size)
         for name in names
@@ -51,11 +57,9 @@ def _get_model_bundle() -> Any:
     signature = _artifact_signature()
     if st.session_state.get("artifact_signature") != signature:
         if "artifact_signature" in st.session_state:
-            st.session_state.pop("forecast_result", None)
-            st.session_state.pop("forecast_metadata", None)
-            st.session_state.pop("excel_export_bytes", None)
+            st.session_state.pop("comparison_result", None)
         st.session_state["artifact_signature"] = signature
-    if not _model_artifacts_exist():
+    if not all((DEPLOYMENT_DIR / name).is_file() for name in REQUIRED):
         st.session_state["model_load_error"] = (
             "Thiếu một hoặc nhiều artifact trong artifacts/deployment: "
             "PI_BHTF.pt, preprocessing.joblib, config.json."
@@ -73,10 +77,10 @@ def _get_model_bundle() -> Any:
 def _render_header(model_available: bool) -> None:
     header, status = st.columns([4, 1], gap="large")
     with header:
-        st.markdown('<div class="eyebrow">PI-BHTF · SOLAR + WIND</div>', unsafe_allow_html=True)
+        st.markdown('<div class="eyebrow">PI-BHTF · LSTM · GRU</div>', unsafe_allow_html=True)
         st.markdown('<h1 class="page-title">Dự báo năng lượng tái tạo</h1>', unsafe_allow_html=True)
         st.markdown(
-            '<p class="page-description">Dự báo công suất trong 24 giờ với khoảng bất định 90%.</p>',
+            '<p class="page-description">Dự báo Solar và Wind trong 24 giờ và đối chiếu với công suất thực tế.</p>',
             unsafe_allow_html=True,
         )
     with status:
@@ -101,9 +105,7 @@ def _render_input_section(model_available: bool) -> tuple[pd.DataFrame | None, b
                 "forecast_upload_key",
                 "validation_result",
                 "validated_dataframe",
-                "forecast_result",
-                "forecast_metadata",
-                "excel_export_bytes",
+                "comparison_result",
                 "actual_next_24h",
                 "actual_next_24h_errors",
             ):
@@ -119,9 +121,7 @@ def _render_input_section(model_available: bool) -> tuple[pd.DataFrame | None, b
                 actual, actual_errors = read_actual_next_24h(BytesIO(uploaded.getvalue()))
                 st.session_state["actual_next_24h"] = actual
                 st.session_state["actual_next_24h_errors"] = actual_errors
-                st.session_state.pop("forecast_result", None)
-                st.session_state.pop("forecast_metadata", None)
-                st.session_state.pop("excel_export_bytes", None)
+                st.session_state.pop("comparison_result", None)
             validation = st.session_state.get("validation_result")
             for error in st.session_state.get("actual_next_24h_errors", []):
                 st.warning(f"Không thể so sánh với dữ liệu thực tế: {error}")
@@ -139,7 +139,7 @@ def _render_input_section(model_available: bool) -> tuple[pd.DataFrame | None, b
                     st.error(error)
 
         st.divider()
-        info_column, action_column = st.columns([3, 1], gap="medium")
+        info_column, action_column = st.columns([2, 1], gap="medium")
         with info_column:
             if valid:
                 st.markdown(
@@ -151,7 +151,7 @@ def _render_input_section(model_available: bool) -> tuple[pd.DataFrame | None, b
                 st.caption("Chọn file hợp lệ để bắt đầu dự báo.")
         with action_column:
             forecast_clicked = st.button(
-                "Dự báo 24 giờ",
+                "Dự báo và so sánh",
                 type="primary",
                 disabled=not (valid and model_available),
                 use_container_width=True,
@@ -160,136 +160,41 @@ def _render_input_section(model_available: bool) -> tuple[pd.DataFrame | None, b
         return dataframe, valid, forecast_clicked
 
 
-def _render_actual_comparison(forecast: pd.DataFrame) -> None:
-    actual = st.session_state.get("actual_next_24h")
-    if actual is None:
-        return
-    comparison = forecast.merge(actual, on="forecast_time", how="inner")
-    if comparison.empty:
-        st.warning("Không có mốc thời gian trùng nhau để so sánh với dữ liệu thực tế.")
-        return
-
-    st.markdown(
-        '<div class="section-heading"><span>So sánh với công suất thực tế</span>'
-        '<small>Đánh giá trên các mốc thời gian trùng nhau</small></div>',
-        unsafe_allow_html=True,
-    )
-    metrics = st.columns(4)
-    for index, target in enumerate(("solar", "wind")):
-        error = comparison[f"{target}_prediction"] - comparison[f"{target}_actual"]
-        with metrics[index * 2]:
-            render_metric_card(f"MAE {target.title()}", _format_number(error.abs().mean()))
-        with metrics[index * 2 + 1]:
-            render_metric_card(f"RMSE {target.title()}", _format_number((error.pow(2).mean()) ** 0.5))
-
-    charts = st.columns(2, gap="medium")
-    with charts[0]:
-        st.plotly_chart(
-            comparison_chart(forecast, actual, "solar"),
-            use_container_width=True,
-            config={"displayModeBar": False},
-        )
-    with charts[1]:
-        st.plotly_chart(
-            comparison_chart(forecast, actual, "wind"),
-            use_container_width=True,
-            config={"displayModeBar": False},
-        )
-    st.caption(f"Đã đối chiếu {len(comparison)}/{len(forecast)} mốc thời gian dự báo.")
-
-
-def _render_results(forecast: pd.DataFrame, metadata: dict[str, Any]) -> None:
-    st.markdown('<div class="section-heading"><span>Tổng quan dự báo</span><small>Giá trị cực đại và trung bình trong 24 giờ</small></div>', unsafe_allow_html=True)
-    with st.container(border=True):
-        metrics = st.columns(4, gap="medium")
-        with metrics[0]:
-            render_metric_card("Công suất Solar cực đại", _format_number(forecast["solar_prediction"].max()), "Đơn vị theo dữ liệu/artifact.")
-        with metrics[1]:
-            render_metric_card("Công suất Wind cực đại", _format_number(forecast["wind_prediction"].max()), "Đơn vị theo dữ liệu/artifact.")
-        with metrics[2]:
-            total_mean = (forecast["solar_prediction"] + forecast["wind_prediction"]).mean()
-            render_metric_card("Công suất tổng trung bình", _format_number(total_mean), "Đơn vị theo dữ liệu/artifact.")
-        with metrics[3]:
-            render_metric_card(
-                "Mức bao phủ danh nghĩa", "90%",
-                "Mức danh nghĩa của prediction interval, không phải độ chính xác.",
-            )
-
-    st.markdown('<div class="section-heading"><span>Dự báo 24 giờ tiếp theo</span><small>Đường dự báo và khoảng bất định 90%</small></div>', unsafe_allow_html=True)
-    charts = st.columns(2, gap="medium")
-    with charts[0]:
-        st.plotly_chart(forecast_chart(forecast, "solar"), use_container_width=True, config={"displayModeBar": False})
-    with charts[1]:
-        st.plotly_chart(forecast_chart(forecast, "wind"), use_container_width=True, config={"displayModeBar": False})
-
-    st.markdown('<div class="section-heading table-heading"><span>Chi tiết kết quả dự báo</span><small>Đơn vị theo dữ liệu/artifact</small></div>', unsafe_allow_html=True)
-    display = forecast.copy()
-    display["forecast_time"] = display["forecast_time"].dt.strftime("%d/%m/%Y %H:%M")
-    for column in display.columns[1:]:
-        display[column] = display[column].map(_format_number)
-    display = display.rename(
-        columns={
-            "forecast_time": "Thời gian dự báo",
-            "solar_prediction": "Dự báo Solar",
-            "solar_lower_90": "Cận dưới Solar (90%)",
-            "solar_upper_90": "Cận trên Solar (90%)",
-            "wind_prediction": "Dự báo Wind",
-            "wind_lower_90": "Cận dưới Wind (90%)",
-            "wind_upper_90": "Cận trên Wind (90%)",
-        }
-    )
-    st.dataframe(display, hide_index=True, use_container_width=True, height=380)
-    st.caption(
-        f"Khoảng dự báo: {forecast['forecast_time'].min():%d/%m/%Y %H:%M} → "
-        f"{forecast['forecast_time'].max():%d/%m/%Y %H:%M} · "
-        f"Thiết bị: {metadata.get('device', 'chưa xác định')} · "
-        f"MC Dropout: {metadata.get('mc_dropout_samples', 'chưa xác định')} mẫu"
-    )
-    _render_actual_comparison(forecast)
-    export_bytes = st.session_state.get("excel_export_bytes")
-    if export_bytes is not None:
-        st.download_button(
-            "Tải kết quả Excel",
-            data=export_bytes,
-            file_name=forecast_export_filename(metadata),
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            icon=":material/download:",
-        )
-
-
 def render_forecast_page() -> None:
-    model_bundle = _get_model_bundle()
-    model_available = model_bundle is not None
-    _render_header(model_available)
-    dataframe, valid, forecast_clicked = _render_input_section(model_available)
-    if not model_available:
-        render_alert(
-            "Model chưa sẵn sàng. "
-            + st.session_state.get("model_load_error", "artifact chưa tương thích."),
-            "warning",
-        )
-    if forecast_clicked:
+    loaded = _get_model_bundle()
+    _render_header(loaded is not None)
+    dataframe, valid, clicked = _render_input_section(loaded is not None)
+    if loaded is None:
+        render_alert(st.session_state["model_load_error"], "warning")
+        return
+    bundle, models, warnings = loaded
+    for warning in warnings:
+        st.warning(f"{warning} Chỉ dự báo với các mô hình khả dụng, không xếp hạng.")
+    if clicked and valid:
         try:
-            with st.spinner("Đang xử lý dữ liệu và chạy dự báo..."):
-                result = run_inference(dataframe, model_bundle)
-            st.session_state["forecast_result"] = result.dataframe
-            st.session_state["forecast_metadata"] = result.metadata
-            st.session_state["excel_export_bytes"] = export_forecast_excel(
-                result.dataframe, result.metadata
-            )
-            st.success("Dự báo đã hoàn tất.")
+            with st.spinner("Đang dự báo và đối chiếu dữ liệu..."):
+                result = run_inference(dataframe, bundle, baselines=models)
+                report = compare(result.dataframe, st.session_state.get("actual_next_24h"))
+                export = export_comparison(report, result.metadata)
+            st.session_state["comparison_result"] = (result, report, export)
         except Exception as error:
-            st.session_state.pop("forecast_result", None)
-            st.session_state.pop("forecast_metadata", None)
-            st.session_state.pop("excel_export_bytes", None)
+            st.session_state.pop("comparison_result", None)
             render_alert(f"Không thể thực hiện dự báo: {error}", "error")
+            return
 
-    forecast = st.session_state.get("forecast_result")
-    metadata = st.session_state.get("forecast_metadata")
-    if forecast is None or metadata is None:
+    cached = st.session_state.get("comparison_result")
+    if cached is None:
         render_empty_state(
             "Chưa có kết quả dự báo",
-            "Tải template Excel, nhập tối thiểu 48 giờ dữ liệu lịch sử rồi upload để bắt đầu.",
+            "Tải file mẫu, nhập tối thiểu 48 giờ lịch sử rồi tải lên để bắt đầu.",
         )
-    else:
-        _render_results(forecast, metadata)
+        return
+    result, report, export = cached
+    render_comparison(report, result.dataframe)
+    st.download_button(
+        "Tải báo cáo so sánh Excel",
+        data=export,
+        file_name=forecast_export_filename(result.metadata),
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        icon=":material/download:",
+    )

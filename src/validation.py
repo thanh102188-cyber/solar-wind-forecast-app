@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from src.excel_io import CANONICAL_HEADERS
+from src.excel_io import ACTUAL_SHEET_NAME, CANONICAL_HEADERS
 
 
 DEFAULT_MINIMUM_RECORDS = 48
@@ -154,7 +154,11 @@ def validate_excel_file(
     if path.suffix.lower() != ".xlsx":
         return _error_result("Chỉ chấp nhận file Excel có phần mở rộng .xlsx.")
     try:
-        raw = pd.read_excel(path, header=None, engine="openpyxl")
+        with pd.ExcelFile(path, engine="openpyxl") as book:
+            sheet = "history_48h" if "history_48h" in book.sheet_names else book.sheet_names[0]
+            if sheet == ACTUAL_SHEET_NAME:
+                return _error_result("Thiếu trang lịch sử history_48h.")
+            raw = book.parse(sheet, header=None)
     except FileNotFoundError:
         return _error_result(f"Không tìm thấy file Excel: {path.name}.")
     except Exception as error:

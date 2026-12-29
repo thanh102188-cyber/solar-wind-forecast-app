@@ -97,7 +97,7 @@ def read_actual_next_24h(source: Any) -> tuple[pd.DataFrame | None, list[str]]:
     frame.columns = list(selected.keys())
     frame = frame.dropna(how="all").reset_index(drop=True)
     if frame.empty:
-        return None, [f"Sheet {ACTUAL_SHEET_NAME} không có dữ liệu."]
+        return None, []
 
     errors = []
     frame["forecast_time"] = pd.to_datetime(frame["forecast_time"], errors="coerce", dayfirst=True)
@@ -130,7 +130,7 @@ def create_excel_template(
 
     workbook = Workbook()
     worksheet = workbook.active
-    worksheet.title = "Dữ liệu dự báo"
+    worksheet.title = "history_48h"
     thin_border = Border(
         left=Side(style="thin", color="B7C3D0"),
         right=Side(style="thin", color="B7C3D0"),
@@ -161,6 +161,18 @@ def create_excel_template(
 
     worksheet.row_dimensions[2].hidden = True
     worksheet.freeze_panes = "A3"
+    actual = workbook.create_sheet(ACTUAL_SHEET_NAME)
+    actual.freeze_panes = "A2"
+    for column, label in enumerate(VIETNAMESE_HEADERS[:3], 1):
+        cell = actual.cell(1, column, label)
+        cell.font = Font(bold=True)
+        cell.fill = header_fill
+        actual.column_dimensions[get_column_letter(column)].width = 23
+        for row in range(2, 26):
+            cell = actual.cell(row, column)
+            cell.border = thin_border
+            if column == 1:
+                cell.number_format = "dd/mm/yyyy hh:mm"
     path.parent.mkdir(parents=True, exist_ok=True)
     workbook.save(path)
     return path
