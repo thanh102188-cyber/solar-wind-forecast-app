@@ -231,6 +231,13 @@ def download_workbook(output: Path, anchor: str | None = None, refresh: bool = F
     session = requests.Session()
     paths = ensure_source_files(session, refresh=refresh)
     frame = load_training_source(paths)
+    return write_evaluation_workbook(frame, paths, output, anchor)
+
+
+def write_evaluation_workbook(
+    frame: pd.DataFrame, paths: list[Path], output: Path, anchor: str | None = None,
+) -> Path:
+    """Export one forecast day from an already loaded Mendeley dataset."""
     t0, history, actual = _select_window(frame, anchor)
     workbook = Workbook()
     workbook.remove(workbook.active)
@@ -243,6 +250,10 @@ def download_workbook(output: Path, anchor: str | None = None, refresh: bool = F
         "history_start": history["timestamp"].min().isoformat(),
         "actual_end": actual["timestamp"].max().isoformat(),
         "source": f"Mendeley Data {DATASET_ID}",
+        "citation": "Yue Liu (2024), Wind and solar power generation dataset, v1",
+        "doi": f"https://doi.org/10.17632/{DATASET_ID}.1",
+        "license": "CC BY 4.0 https://creativecommons.org/licenses/by/4.0/",
+        "changes": "Merged hourly records, translated headers, selected 48+24 hours.",
         "source_files": ", ".join(path.name for path in paths),
         "note": "Same-source evaluation; actual_next_24h is observed ground truth after t0.",
     }

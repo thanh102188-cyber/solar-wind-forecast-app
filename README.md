@@ -99,25 +99,34 @@ pytest -v
 Integration test với model thật yêu cầu cài đầy đủ dependencies và có đủ ba
 artifact trong `artifacts/deployment/`.
 
-## Tạo workbook dữ liệu đánh giá gần hiện tại
+## Đối sánh trên 53 ngày bằng Excel
 
-Script [scripts/download_recent_evaluation_data.py](scripts/download_recent_evaluation_data.py)
-chọn `t0 = hiện tại - 72 giờ` mặc định để chờ SMARD cập nhật, tải 48 giờ trước
-t0 và 24 giờ actual sau t0.
-SMARD cung cấp actual Solar/Wind generation của Đức; Open-Meteo cung cấp weather
-hourly. Không cần API token ENTSO-E.
+Mở [thư mục 53 file nhập thử](examples/mendeley), tải một file `.xlsx` rồi chọn
+**Dự báo và so sánh** trên Streamlit. Ngày trong tên file là ngày cần dự báo.
+Có thể thử [09/11](examples/mendeley/evaluation_mendeley_same_source_2019-11-09.xlsx),
+[05/12](examples/mendeley/evaluation_mendeley_same_source_2019-12-05.xlsx)
+và [31/12](examples/mendeley/evaluation_mendeley_same_source_2019-12-31.xlsx).
+
+Mỗi file chứa 48 giờ lịch sử trong `history_48h`, 24 giờ quan sát kế tiếp trong
+`actual_next_24h` và thông tin nguồn trong `metadata`. File ngày 31/12 trùng kỳ
+với `evaluation_mendeley_same_source.xlsx`. Chỉ tính ngày đó một lần.
+
+Bộ mẫu bao gồm mọi ngày trọn vẹn từ 09/11 đến 31/12/2019 có cả 48 giờ lịch sử
+nằm trong tập kiểm thử bắt đầu lúc 10 giờ ngày 06/11. Các ngày có thể dùng chung
+lịch sử nhưng 1.272 giờ đối sánh không trùng nhau. Để lặp lại kỳ 30 ngày trong
+báo cáo, dùng các file từ 02/12 đến 31/12. Đây là đánh giá cùng nguồn với tập
+huấn luyện. MC Dropout có thể làm dự báo PI-BHTF thay đổi nhẹ giữa các lần chạy.
+
+Dữ liệu của Yue Liu (2024), [Wind and solar power generation dataset, v1](https://doi.org/10.17632/gxc6j5btrx.1),
+theo [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Dự án ghép dữ liệu
+theo giờ, chuyển tên cột và chia thành các file theo ngày.
+
+Để tải dữ liệu Mendeley và tạo một file khác, chọn giờ cuối lịch sử bằng `--anchor`.
 
 ```powershell
-python scripts/download_recent_evaluation_data.py
+python scripts/download_recent_evaluation_data.py --anchor "2019-11-15 23:00" --output data/evaluation/test_2019-11-16.xlsx
 ```
 
-Kết quả nằm trong `data/evaluation/`, gồm các sheet `history_48h`,
-`actual_next_24h` và `metadata`. Có thể đổi tọa độ weather hoặc mốc t0 bằng
-`--latitude`, `--longitude` và `--anchor`.
-
-Power generation không được nội suy. Nếu API thiếu một mốc giờ, script sẽ dừng
-để tránh tạo ground truth giả. Capacity proxy vẫn được lấy từ preprocessing
-artifact của model, không tải hoặc fit lại từ dữ liệu mới.
 
 ## Giới hạn hiện tại
 
