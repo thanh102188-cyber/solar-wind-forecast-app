@@ -27,7 +27,11 @@ def render_file_uploader() -> Any:
     header_column, action_column = st.columns([5, 1], gap="medium")
     with header_column:
         st.markdown('<div class="field-label">Tệp dữ liệu Excel</div>', unsafe_allow_html=True)
-        st.caption("Tải lên file .xlsx có tối thiểu 48 giờ dữ liệu lịch sử.")
+        st.caption(
+            "Điền ít nhất 48 giờ liên tiếp vào history_48h. Để đối sánh, "
+            "nhập thời gian và công suất Solar, Wind của 24 giờ kế tiếp "
+            "vào actual_next_24h, cùng đơn vị với lịch sử."
+        )
     with action_column:
         st.markdown('<div class="field-label">File mẫu</div>', unsafe_allow_html=True)
         st.download_button(
